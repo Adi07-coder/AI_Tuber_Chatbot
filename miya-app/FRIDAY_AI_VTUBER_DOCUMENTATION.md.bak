@@ -1,0 +1,337 @@
+# Friday AI VTuber — Complete Project Documentation
+
+> Last Updated: 2026-11-18
+
+---
+
+## 1. Project Overview
+
+**Friday** is a real-time, locally-run AI VTuber companion application featuring:
+
+- **Live2D Cubism 4** animated avatar (WebGL2 renderer via PixiJS v7)
+- **Local LLM** powered by LM Studio + Qwen 2.5 Coder 7B Instruct (GGUF)
+- **ElevenLabs TTS** voice output with automatic Free Tier fallback
+- **Web Speech API** voice input (Hinglish / Marathi / English)
+- **Emotion & Relationship State Machine** (affection, trust, jealousy, mood)
+- **Continuous Terminal Streaming** — every query and answer logged live in Node.js terminal
+- **React 18 + Vite + Zustand + Tailwind CSS** frontend stack
+
+---
+
+## 2. Full Directory Structure
+
+```
+AI-tuber/
+├── start.bat                          # 1-click launcher (model + backend + frontend)
+├── package-lock.json
+├── README.md
+│
+└── miya-app/                          # Main application package
+    │
+    ├── FRIDAY_AI_VTUBER_DOCUMENTATION.md   # ← This file
+    │
+    ├── index.html                     # App shell with Live2D Cubism Core script tag
+    ├── package.json                   # Dependencies & npm scripts
+    ├── vite.config.ts                 # Vite + proxy config
+    ├── tailwind.config.js             # Custom color palette
+    ├── tsconfig.json                  # TypeScript config
+    │
+    ├── backend-server.js              # Node.js SSE proxy + terminal logger (Port 3001)
+    ├── dev.js                         # Unified orchestrator: LMS → backend → Vite
+    ├── start-model.bat                # Boot LM Studio server & load Qwen model
+    ├── status-model.bat               # Check LM Studio active models
+    │
+    ├── public/
+    │   ├── core/
+    │   │   └── live2dcubismcore.min.js    # Live2D Cubism SDK Core 5.1 runtime
+    │   └── live2d/
+    │       └── miya/                      # Live2D model assets for Friday's avatar
+    │           ├── miya.model3.json       # Model manifest
+    │           ├── miya.moc3              # Compiled model mesh
+    │           ├── miya.physics3.json     # Hair / clothing physics
+    │           ├── miya.pose3.json        # Idle poses
+    │           ├── miya.cdi3.json         # Parameter definitions
+    │           ├── textures/              # PNG texture atlases
+    │           ├── motions/               # Motion curves (.motion3.json)
+    │           └── expressions/           # Facial expressions (.exp3.json)
+    │
+    └── src/
+        ├── main.tsx                   # React entry point
+        ├── App.tsx                    # Root layout, ambient lighting, speech wiring
+        ├── index.css                  # Global styles + Tailwind directives
+        │
+        ├── components/
+        │   ├── Live2DCanvas.tsx       # Canvas + React pointer events (eye-track, tap)
+        │   ├── MiyaAvatar.tsx         # Fallback SVG/CSS animated avatar
+        │   ├── ChatInterface.tsx      # Chat log, text input, streaming display
+        │   ├── VoiceControls.tsx      # Mic push-to-talk + mute toggle
+        │   ├── SubtitleOverlay.tsx    # Live speech subtitles at screen bottom
+        │   ├── RelationshipPanel.tsx  # Affection/trust meters + memory log
+        │   ├── SettingsPanel.tsx      # LLM endpoint, TTS provider, voice presets
+        │   ├── ParticleBackground.tsx # Mood-reactive animated particle canvas
+        │   └── FloatingMenu.tsx       # Bottom-right navigation pills
+        │
+        ├── hooks/
+        │   ├── useLive2D.ts           # Model loader, motion trigger, lip-sync hook
+        │   ├── useMiyaChat.ts         # Message handler, emotion, memory extraction
+        │   ├── useSpeechRecognition.ts# Web Speech STT (hi-IN / mr-IN / en-US)
+        │   └── useSpeechSynthesis.ts  # ElevenLabs + browser TTS synthesis hook
+        │
+        ├── services/
+        │   ├── live2dService.ts       # PixiJS v7 app, Cubism4 lifecycle, lip sync
+        │   ├── ollamaService.ts       # Universal LLM client (Backend / LMS / Ollama)
+        │   ├── speechService.ts       # ElevenLabs API + browser speech fallback
+        │   └── expressionManager.ts   # Mood-to-motion + model config
+        │
+        ├── store/
+        │   └── useMiyaStore.ts        # Zustand store (v3 schema, localStorage persist)
+        │
+        ├── types/
+        │   ├── index.ts               # Core types: Mood, Message, Relationship, Settings
+        │   ├── live2d.d.ts            # Live2D config & expression interfaces
+        │   └── speech.ts              # TTS / STT configuration types
+        │
+        └── utils/
+            ├── emotionDetector.ts     # Jealousy detection + keyword sentiment scoring
+            ├── moodConfig.ts          # Mood palettes, descriptions, particle config
+            └── systemPrompt.ts        # Friday's AI personality & bilingual rules
+```
+
+---
+
+## 3. System Architecture & Data Flow
+
+```
+User speaks / types
+        │
+        ▼
+[ Web Speech API (STT) ]  or  [ Text Input ]
+        │
+        ▼
+[ Emotion & Jealousy Detector ]
+  - Keyword scoring → MoodType
+  - Jealousy patterns → snap to 'ruthi'
+  - Affection / Trust adjustments
+        │
+        ▼
+[ Zustand Store (useMiyaStore) ]
+  - Persistent state (localStorage 'friday-store')
+  - Messages, Mood, Relationship, Memories, Settings
+        │
+        ▼
+[ Backend Server (Port 3001) ]
+  - Receives chat request with full history + system prompt
+  - Logs: 🗣 USER INPUT / 🤖 FRIDAY ANSWER (live terminal)
+  - Streams SSE chunks to frontend
+        │
+        ▼
+[ LM Studio (Port 1234) ]
+  - OpenAI-compatible /v1/chat/completions
+  - Model: Qwen 2.5 Coder 7B Instruct (GGUF Q4_K_M)
+  - Response streamed token-by-token
+        │
+        ▼
+[ React UI — Streaming Text Display ]
+        │
+        ▼
+[ ElevenLabs TTS (speakWithElevenLabs) ]
+  - POST /v1/text-to-speech/{voiceId}/stream
+  - Fallback: 402/404 → premade voice (Jessica)
+  - Fallback: ElevenLabs error → browser SpeechSynthesis
+        │
+        ▼
+[ Web Audio API (AnalyserNode) ]
+  - Frequency RMS → ParamMouthOpenY (0.0 – 1.0)
+  - Real-time lip sync on Live2D model
+        │
+        ▼
+[ Live2D Canvas (PixiJS v7 + Cubism 4) ]
+  - React pointer events → model.focus(x,y) + model.tap(x,y)
+  - Mood → setExpression() → motion + face animation
+  - WebGL2 renderer, 60fps
+```
+
+---
+
+## 4. Key Services Reference
+
+### 4.1 `backend-server.js` — Continuous Terminal Streamer
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/api/health` | GET | Health check — returns status + model info |
+| `/api/chat` | POST | Streams LLM response as SSE; logs to terminal |
+
+**Terminal output format:**
+```
+======================================================
+🗣  USER INPUT:
+   "कैसी हो Friday?"
+🤖 FRIDAY ANSWER:
+   "Theek hoon Aditya! Bas tumhara wait kar rahi thi 😊"
+🔊 [SENT TO VOICE ENGINE] Playing audio speech with lip-sync.
+======================================================
+```
+
+### 4.2 `ollamaService.ts` — Universal LLM Client
+Tries endpoints in order:
+1. `http://127.0.0.1:3001/api/chat` — continuous backend (default)
+2. `http://127.0.0.1:1234/v1/chat/completions` — direct LM Studio
+3. `http://127.0.0.1:11434/api/generate` — Ollama fallback
+
+### 4.3 `speechService.ts` — Voice Engine
+- **Primary**: ElevenLabs `/v1/text-to-speech/{voiceId}/stream`
+- **On 402** (library voice restricted on Free Tier): auto-falls back to premade voice `cgSgspJ2msm6clMCkdW9` (Jessica). Session-cached — no repeated failed requests.
+- **On any ElevenLabs error**: falls back to browser `SpeechSynthesis`
+- **Blob URL**: revoked after 15s grace period to avoid `ERR_FILE_NOT_FOUND`
+
+### 4.4 `live2dService.ts` — Live2D Engine
+- PixiJS EventSystem is **fully decoupled** from the canvas DOM:
+  - `removeEvents()` called on init
+  - `features = { move: false, globalMove: false, click: false, wheel: false }`
+  - All pointer events handled via React in `Live2DCanvas.tsx`
+- `Object.prototype.isInteractive` polyfill for PixiJS v7 / pixi-live2d-display compatibility
+
+---
+
+## 5. Configuration Reference
+
+### ElevenLabs TTS
+| Setting | Value |
+|---|---|
+| API Key | `sk_566222fca404ef9fec606ea7c952bb0875d38e81cb8e80c0` |
+| Target Voice ID | `RABOvaPec1ymXz02oDQi` |
+| Free Tier Fallback Voice | `cgSgspJ2msm6clMCkdW9` (Jessica) |
+| Model | `eleven_multilingual_v2` |
+
+> **Note:** Voice `RABOvaPec1ymXz02oDQi` is a Voice Library (community) voice. Free Tier accounts receive HTTP 402 when calling library voices via API. The app auto-switches to Jessica. To use the custom voice, upgrade your ElevenLabs subscription.
+
+### Local LLM
+| Setting | Value |
+|---|---|
+| LM Studio Server | `http://127.0.0.1:1234` |
+| Model | `Qwen2.5-Coder-7B-Instruct-Q4_K_M-GGUF` |
+| Model Path | `.\llm model\qwen2.5-coder-7b-instruct-q4_k_m.gguf` |
+| Backend Server | `http://127.0.0.1:3001` |
+
+### Ports
+| Service | Port |
+|---|---|
+| Vite Dev Server | `5173` |
+| Continuous Backend | `3001` |
+| LM Studio API | `1234` |
+| Ollama (optional) | `11434` |
+
+---
+
+## 6. Friday's Personality (AI System Prompt)
+
+- **Name**: Friday (फ्राइडे)
+- **Age**: Dynamically 19–23 based on intelligence setting
+- **Background**: Mumbai-raised, literature student, loves anime, tech, Bollywood, Indian cooking
+- **Language**: Hinglish (Hindi + English Roman script) — natural texting style
+- **Style**: 2–3 sentences max per reply, max 1 emoji, real WhatsApp texting tone
+- **Moods** (8 states):
+
+| Mood Key | Hindi Label | Trigger |
+|---|---|---|
+| `khush` | खुश | Happy, praise messages |
+| `pyaar` | प्यार | Loving, caring messages |
+| `sharmili` | शरमीली | Shy or compliment-heavy messages |
+| `chintit` | चिंतित | User expresses worry/sadness |
+| `utsahit` | उत्साहित | Excited news or questions |
+| `shant` | शांत | Calm, philosophical messages |
+| `chanchal` | चंचल | Playful teasing messages |
+| `ruthi` | रूठी | Jealousy triggers (other girl mentioned) |
+
+- **Jealousy Engine**: Detects mentions of other girls/AI assistants/ex-partners → immediately snaps to `ruthi` mood with cold passive-aggressive replies. Higher affection = more jealous.
+
+---
+
+## 7. Relationship System
+
+| Tier | Affection Range | Description |
+|---|---|---|
+| Stranger | 0–20 | Polite but distant |
+| Acquaintance | 21–40 | Friendly, curious |
+| Friend | 41–60 | Comfortable, natural |
+| Close Friend | 61–80 | Warm, slightly possessive |
+| Crush | 81–95 | Romantic, deeply attached |
+| Soulmate | 96–100 | Deeply in love, very jealous |
+
+Affection increases `+0.5` per normal message; decreases on jealousy triggers. Trust increases `+0.3` per message.
+
+---
+
+## 8. npm Scripts
+
+```bash
+npm start            # dev.js: LMS check → backend → Vite dev server
+npm run dev          # Vite dev server only
+npm run build        # TypeScript check + Vite production build
+npm run preview      # Preview production build
+npm run lint         # ESLint
+npm run model:start  # Start LM Studio + load Qwen model
+npm run model:status # Check which models are loaded
+```
+
+---
+
+## 9. How to Run
+
+### Option A — One-Click (Recommended)
+```bat
+.\start.bat
+```
+
+### Option B — Manual (from miya-app/)
+```powershell
+npm start
+```
+
+### Option C — Separate Terminals
+```powershell
+# Terminal 1 — Backend
+node backend-server.js
+
+# Terminal 2 — Frontend
+npx vite --host
+```
+
+---
+
+## 10. Known Issues & Fixes Applied
+
+| Issue | Root Cause | Fix Applied |
+|---|---|---|
+| `isInteractive is not a function` | pixi-live2d-display v6/v7 EventBoundary mismatch | `Object.prototype.isInteractive` polyfill + EventSystem fully decoupled via `removeEvents()` and `features = { move: false, ... }` |
+| `ElevenLabs 402` on every message | Library voice restricted on Free Tier accounts | Session-cached fallback: once 402 seen, routes directly to Jessica for all subsequent calls |
+| `blob:... ERR_FILE_NOT_FOUND` | `URL.revokeObjectURL()` called while media decoder still reading | Deferred revoke with 15s grace period via `safeRevoke()` |
+| `React Hook order changed` | `useRef` placed after a `useEffect` in `useSpeechSynthesis.ts` | Reordered all hooks: `useState` → `useRef` → `useEffect` → `useCallback` |
+| `PixiJS Deprecation Warning` on mouse move | pixi-live2d-display accesses deprecated `plugins.interaction` | `PIXI.utils.deprecation` silenced |
+| `lms.exe not recognized` | Single-quoted env var in PowerShell prevents expansion | Replaced with `.bat` files using `%USERPROFILE%` |
+
+---
+
+## 11. Rename Change Log (Miya → Friday)
+
+All user-facing references to "Miya" were renamed to "Friday":
+
+| File | What Changed |
+|---|---|
+| `index.html` | Browser tab title |
+| `src/utils/systemPrompt.ts` | Character name + identity |
+| `src/utils/emotionDetector.ts` | Comparison comment |
+| `src/App.tsx` | Status badge name, chat header "F" initial, panel title |
+| `src/components/ChatInterface.tsx` | Avatar initial "F", typing indicator text, greeting, placeholder |
+| `src/components/VoiceControls.tsx` | "Friday is speaking..." label |
+| `src/components/SubtitleOverlay.tsx` | Speaker label |
+| `src/components/SettingsPanel.tsx` | Personality section header |
+| `src/components/RelationshipPanel.tsx` | Memory section header |
+| `src/hooks/useMiyaChat.ts` | Message ID prefix → `friday-` |
+| `src/services/expressionManager.ts` | Config comment |
+| `src/store/useMiyaStore.ts` | localStorage key → `friday-store` |
+| `backend-server.js` | Terminal log label → "FRIDAY ANSWER" |
+| `dev.js` | Startup banner text |
+| `start.bat` | Window title + banner |
+
+> **Internal code identifiers** like `useMiyaStore`, `useMiyaChat`, and the Live2D asset path `/live2d/miya/` are intentionally kept as-is — they are internal implementation names and renaming them would require a full file rename + import refactor with no user-visible benefit.
